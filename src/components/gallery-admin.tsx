@@ -11,17 +11,14 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FolderPlus,
   ImagePlus,
   Save,
+  Tags,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
-import {
-  galleryCategories,
-  galleryCategoryLabels,
-  type GalleryCategory,
-  type GalleryItem,
-} from '@/lib/gallery-schema';
+import type { GalleryCategory, GalleryItem } from '@/lib/gallery-schema';
 
 const PUBLIC_GALLERY_URL = 'https://lattecito-coffe.vercel.app/capturas';
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
@@ -81,8 +78,10 @@ async function optimizeImage(source: File): Promise<OptimizedImage> {
 
 export default function GalleryAdmin() {
   const [items, setItems] = useState<GalleryItem[]>([]);
+  const [categories, setCategories] = useState<GalleryCategory[]>([]);
   const [files, setFiles] = useState<File[]>([]);
-  const [category, setCategory] = useState<GalleryCategory>('local');
+  const [category, setCategory] = useState('');
+  const [newCategoryName, setNewCategoryName] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
@@ -94,6 +93,12 @@ export default function GalleryAdmin() {
     const body = await response.json();
     if (!response.ok) throw new Error(body.error ?? 'No fue posible cargar las fotos.');
     setItems(body.items);
+    setCategories(body.categories);
+    setCategory((current) =>
+      body.categories.some((candidate: GalleryCategory) => candidate.key === current)
+        ? current
+        : (body.categories[0]?.key ?? ''),
+    );
   }, []);
 
   useEffect(() => {
@@ -158,6 +163,88 @@ export default function GalleryAdmin() {
 
   function change(id: string, patch: Partial<GalleryItem>) {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  }
+
+  function changeCategory(key: string, name: string) {
+    setCategories((current) =>
+      current.map((candidate) => (candidate.key === key ? { ...candidate, name } : candidate)),
+    );
+  }
+
+  async function createCategory() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/catalog-admin/gallery/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newCategoryName }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? 'No fue posible crear la categoría.');
+      setCategories((current) => [...current, body.category]);
+      setCategory(body.category.key);
+      setNewCategoryName('');
+      setNotice(`Categoría “${body.category.name}” creada.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No fue posible crear la categoría.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveCategory(entry: GalleryCategory) {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/catalog-admin/gallery/categories', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: entry.key, name: entry.name }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? 'No fue posible guardar la categoría.');
+      setCategories((current) =>
+        current.map((candidate) => (candidate.key === entry.key ? body.category : candidate)),
+      );
+      setNotice('Nombre de categoría actualizado en todas las fotos.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No fue posible guardar la categoría.');
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeCategory(entry: GalleryCategory) {
+    const usage = items.filter((item) => item.category === entry.key).length;
+    if (usage) {
+      setError(
+        `Esta categoría tiene ${usage} foto${usage === 1 ? '' : 's'}. Cámbialas de categoría antes de eliminarla.`,
+      );
+      return;
+    }
+    if (!window.confirm(`¿Eliminar la categoría “${entry.name}”?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/catalog-admin/gallery/categories', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: entry.key }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? 'No fue posible eliminar la categoría.');
+      const remaining = categories.filter((candidate) => candidate.key !== entry.key);
+      setCategories(remaining);
+      if (category === entry.key) setCategory(remaining[0]?.key ?? '');
+      setNotice('Categoría eliminada.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No fue posible eliminar la categoría.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function save(item: GalleryItem) {
@@ -284,6 +371,82 @@ export default function GalleryAdmin() {
         </div>
       </section>
 
+      <section className="panel gallery-category-panel">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">ORGANIZACIÓN DE LAS FOTOS</span>
+            <h2>Tus categorías</h2>
+            <p>Escribe los grupos que necesitas. Los nombres aparecen como filtros en el QR.</p>
+          </div>
+          <Tags size={28} aria-hidden="true" />
+        </div>
+        <div className="gallery-category-create">
+          <label>
+            Nueva categoría
+            <input
+              value={newCategoryName}
+              maxLength={50}
+              placeholder="Ejemplo: Clientes felices"
+              onChange={(event) => setNewCategoryName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  if (!busy && newCategoryName.trim().length >= 2) void createCategory();
+                }
+              }}
+            />
+          </label>
+          <button
+            className="button"
+            disabled={busy || newCategoryName.trim().length < 2}
+            onClick={() => void createCategory()}
+          >
+            <FolderPlus size={17} /> Agregar categoría
+          </button>
+        </div>
+        <div className="gallery-category-list">
+          {categories.map((entry) => {
+            const usage = items.filter((item) => item.category === entry.key).length;
+            return (
+              <div className="gallery-category-row" key={entry.key}>
+                <label>
+                  Nombre
+                  <input
+                    value={entry.name}
+                    maxLength={50}
+                    onChange={(event) => changeCategory(entry.key, event.target.value)}
+                  />
+                </label>
+                <span className="gallery-category-usage">
+                  {usage} foto{usage === 1 ? '' : 's'}
+                </span>
+                <button
+                  className="small-button"
+                  disabled={busy || entry.name.trim().length < 2}
+                  onClick={() => void saveCategory(entry)}
+                >
+                  <Save size={15} /> Guardar
+                </button>
+                <button
+                  className="icon-button danger"
+                  disabled={busy || usage > 0 || categories.length <= 1}
+                  title={
+                    usage ? 'Cambia primero las fotos a otra categoría.' : 'Eliminar categoría'
+                  }
+                  aria-label={`Eliminar categoría ${entry.name}`}
+                  onClick={() => void removeCategory(entry)}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <p className="gallery-upload-note">
+          Para borrar una categoría que tiene fotos, cambia primero esas fotos a otro grupo.
+        </p>
+      </section>
+
       <section className="panel gallery-upload-panel">
         <div className="section-heading">
           <div>
@@ -311,18 +474,19 @@ export default function GalleryAdmin() {
           </label>
           <label>
             Grupo para este lote
-            <select
-              value={category}
-              onChange={(event) => setCategory(event.target.value as GalleryCategory)}
-            >
-              {galleryCategories.map((value) => (
-                <option value={value} key={value}>
-                  {galleryCategoryLabels[value]}
+            <select value={category} onChange={(event) => setCategory(event.target.value)}>
+              {categories.map((entry) => (
+                <option value={entry.key} key={entry.key}>
+                  {entry.name}
                 </option>
               ))}
             </select>
           </label>
-          <button className="button" disabled={busy || !files.length} onClick={() => void upload()}>
+          <button
+            className="button"
+            disabled={busy || !files.length || !category}
+            onClick={() => void upload()}
+          >
             <UploadCloud size={17} /> {busy ? 'Procesando…' : 'Optimizar y publicar'}
           </button>
         </div>
@@ -390,13 +554,11 @@ export default function GalleryAdmin() {
                       Categoría
                       <select
                         value={item.category}
-                        onChange={(event) =>
-                          change(item.id, { category: event.target.value as GalleryCategory })
-                        }
+                        onChange={(event) => change(item.id, { category: event.target.value })}
                       >
-                        {galleryCategories.map((value) => (
-                          <option value={value} key={value}>
-                            {galleryCategoryLabels[value]}
+                        {categories.map((entry) => (
+                          <option value={entry.key} key={entry.key}>
+                            {entry.name}
                           </option>
                         ))}
                       </select>

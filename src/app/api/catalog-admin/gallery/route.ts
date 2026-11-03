@@ -9,6 +9,7 @@ import {
 import { webAdminUser } from '@/lib/mobile-auth';
 import {
   deleteGalleryItem,
+  listGalleryCategories,
   listGalleryItems,
   reorderGalleryItems,
   updateGalleryItem,
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Inicia sesión.' }, { status: 401 });
   try {
     return NextResponse.json(
-      { items: await listGalleryItems() },
+      { items: await listGalleryItems(), categories: await listGalleryCategories() },
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (error) {

@@ -1,23 +1,25 @@
 import { z } from 'zod';
 
-export const galleryCategories = [
-  'local',
-  'bebidas',
-  'alimentos',
-  'equipo',
-  'eventos',
-  'otro',
-] as const;
+export const galleryCategoryKeySchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'La categoría no es válida.');
 
-export type GalleryCategory = (typeof galleryCategories)[number];
+export const galleryCategoryNameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Escribe un nombre de al menos 2 caracteres.')
+  .max(50, 'El nombre puede tener hasta 50 caracteres.');
 
-export const galleryCategoryLabels: Record<GalleryCategory, string> = {
-  local: 'Nuestro espacio',
-  bebidas: 'Bebidas',
-  alimentos: 'Alimentos',
-  equipo: 'Equipo',
-  eventos: 'Eventos',
-  otro: 'Otros momentos',
+export type GalleryCategory = {
+  key: string;
+  name: string;
+  sortOrder: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type GalleryItem = {
@@ -26,7 +28,7 @@ export type GalleryItem = {
   title: string;
   description: string;
   altText: string;
-  category: GalleryCategory;
+  category: string;
   width: number;
   height: number;
   sortOrder: number;
@@ -40,7 +42,7 @@ export const galleryMetadataSchema = z.object({
   title: z.string().trim().min(2, 'Escribe un título de al menos 2 caracteres.').max(120),
   description: z.string().trim().max(500, 'La descripción puede tener hasta 500 caracteres.'),
   altText: z.string().trim().min(3, 'Describe brevemente lo que aparece en la foto.').max(180),
-  category: z.enum(galleryCategories),
+  category: galleryCategoryKeySchema,
   width: z.number().int().min(1).max(10000),
   height: z.number().int().min(1).max(10000),
   published: z.boolean().default(true),
@@ -57,4 +59,17 @@ export const galleryDeleteSchema = z.object({ id: z.uuid() });
 
 export const galleryReorderSchema = z.object({
   ids: z.array(z.uuid()).max(500),
+});
+
+export const galleryCategoryCreateSchema = z.object({
+  name: galleryCategoryNameSchema,
+});
+
+export const galleryCategoryUpdateSchema = z.object({
+  key: galleryCategoryKeySchema,
+  name: galleryCategoryNameSchema,
+});
+
+export const galleryCategoryDeleteSchema = z.object({
+  key: galleryCategoryKeySchema,
 });

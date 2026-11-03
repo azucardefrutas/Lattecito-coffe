@@ -2,24 +2,29 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Coffee, X } from 'lucide-react';
-import {
-  galleryCategories,
-  galleryCategoryLabels,
-  type GalleryCategory,
-  type GalleryItem,
-} from '@/lib/gallery-schema';
+import type { GalleryItem } from '@/lib/gallery-schema';
 
 type PublicGalleryItem = Pick<
   GalleryItem,
   'id' | 'imageUrl' | 'title' | 'description' | 'altText' | 'category' | 'width' | 'height'
 >;
 
-export default function GalleryView({ items }: { items: PublicGalleryItem[] }) {
-  const [filter, setFilter] = useState<'all' | GalleryCategory>('all');
+export default function GalleryView({
+  items,
+  categories,
+}: {
+  items: PublicGalleryItem[];
+  categories: Array<{ key: string; name: string }>;
+}) {
+  const [filter, setFilter] = useState('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const categories = useMemo(
-    () => galleryCategories.filter((category) => items.some((item) => item.category === category)),
-    [items],
+  const availableCategories = useMemo(
+    () => categories.filter((category) => items.some((item) => item.category === category.key)),
+    [categories, items],
+  );
+  const labels = useMemo(
+    () => new Map(categories.map(({ key, name }) => [key, name])),
+    [categories],
   );
   const filtered = useMemo(
     () => (filter === 'all' ? items : items.filter((item) => item.category === filter)),
@@ -56,15 +61,15 @@ export default function GalleryView({ items }: { items: PublicGalleryItem[] }) {
           <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
             Todas <span>{items.length}</span>
           </button>
-          {categories.map((category) => {
-            const count = items.filter((item) => item.category === category).length;
+          {availableCategories.map((category) => {
+            const count = items.filter((item) => item.category === category.key).length;
             return (
               <button
-                className={filter === category ? 'active' : ''}
-                key={category}
-                onClick={() => setFilter(category)}
+                className={filter === category.key ? 'active' : ''}
+                key={category.key}
+                onClick={() => setFilter(category.key)}
               >
-                {galleryCategoryLabels[category]} <span>{count}</span>
+                {category.name} <span>{count}</span>
               </button>
             );
           })}
@@ -88,7 +93,7 @@ export default function GalleryView({ items }: { items: PublicGalleryItem[] }) {
                   decoding="async"
                 />
                 <span className="public-gallery-caption">
-                  <small>{galleryCategoryLabels[item.category]}</small>
+                  <small>{labels.get(item.category) ?? item.category}</small>
                   <strong>{item.title}</strong>
                   {item.description && <span>{item.description}</span>}
                 </span>

@@ -1352,6 +1352,101 @@ export async function uploadProductImage(image: File, extension: string) {
 
 const GALLERY_BUCKET = 'gallery-images';
 
+function galleryCategoryFromRow(row: Record<string, unknown>): GalleryCategory {
+  return {
+    key: String(row.key),
+    name: String(row.name),
+    sortOrder: Number(row.sort_order),
+    createdBy: String(row.created_by),
+    createdAt: new Date(String(row.created_at)).toISOString(),
+    updatedAt: new Date(String(row.updated_at)).toISOString(),
+  };
+}
+
+export async function listGalleryCategories(): Promise<GalleryCategory[]> {
+  await ensureSupabase();
+  const { data, error } = await serverClient()
+    .from('gallery_categories')
+    .select('key, name, sort_order, created_by, created_at, updated_at')
+    .order('sort_order', { ascending: true })
+    .order('name', { ascending: true });
+  if (error) throw databaseError('No fue posible leer las categorías.', error);
+  return (data ?? []).map((row) => galleryCategoryFromRow(row));
+}
+
+function galleryCategoryKey(name: string) {
+  const base = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 46);
+  return `${base || 'categoria'}-${randomUUID().slice(0, 8)}`;
+}
+
+export async function createGalleryCategory(name: string, user: MobileUser) {
+  await ensureSupabase();
+  const client = serverClient();
+  const last = await client
+    .from('gallery_categories')
+    .select('sort_order')
+    .order('sort_order', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (last.error) throw databaseError('No fue posible ordenar las categorías.', last.error);
+  const { data, error } = await client
+    .from('gallery_categories')
+    .insert({
+      key: galleryCategoryKey(name),
+      name: name.trim(),
+      sort_order: Number(last.data?.sort_order ?? -1) + 1,
+      created_by: user.username,
+    })
+    .select()
+    .single();
+  if (error || !data) {
+    if (error?.code === '23505') throw new Error('Ya existe una categoría con ese nombre.');
+    throw databaseError('No fue posible crear la categoría.', error);
+  }
+  return galleryCategoryFromRow(data);
+}
+
+export async function updateGalleryCategory(key: string, name: string) {
+  await ensureSupabase();
+  const { data, error } = await serverClient()
+    .from('gallery_categories')
+    .update({ name: name.trim(), updated_at: new Date().toISOString() })
+    .eq('key', key)
+    .select()
+    .single();
+  if (error || !data) {
+    if (error?.code === '23505') throw new Error('Ya existe una categoría con ese nombre.');
+    throw databaseError('No fue posible renombrar la categoría.', error);
+  }
+  return galleryCategoryFromRow(data);
+}
+
+export async function deleteGalleryCategory(key: string) {
+  await ensureSupabase();
+  const client = serverClient();
+  const [usage, categoryCount] = await Promise.all([
+    client.from('gallery_items').select('id', { count: 'exact', head: true }).eq('category', key),
+    client.from('gallery_categories').select('key', { count: 'exact', head: true }),
+  ]);
+  if (usage.error || categoryCount.error)
+    throw databaseError(
+      'No fue posible comprobar la categoría.',
+      usage.error ?? categoryCount.error,
+    );
+  if ((usage.count ?? 0) > 0)
+    throw new Error('Mueve las fotos de esta categoría antes de eliminarla.');
+  if ((categoryCount.count ?? 0) <= 1)
+    throw new Error('La galería debe conservar al menos una categoría.');
+  const { error } = await client.from('gallery_categories').delete().eq('key', key);
+  if (error) throw databaseError('No fue posible eliminar la categoría.', error);
+}
+
 function galleryItemFromRow(
   row: Record<string, unknown>,
   client: ReturnType<typeof serverClient>,
@@ -1363,7 +1458,7 @@ function galleryItemFromRow(
     title: String(row.title),
     description: String(row.description ?? ''),
     altText: String(row.alt_text),
-    category: String(row.category) as GalleryCategory,
+    category: String(row.category),
     width: Number(row.width),
     height: Number(row.height),
     sortOrder: Number(row.sort_order),
@@ -1397,7 +1492,7 @@ export async function uploadGalleryItem(
     title: string;
     description: string;
     altText: string;
-    category: GalleryCategory;
+    category: string;
     width: number;
     height: number;
     published: boolean;
@@ -1454,7 +1549,7 @@ export async function updateGalleryItem(input: {
   title: string;
   description: string;
   altText: string;
-  category: GalleryCategory;
+  category: string;
   sortOrder: number;
   published: boolean;
 }) {

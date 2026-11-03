@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import GalleryView from '@/components/gallery-view';
-import { listGalleryItems } from '@/lib/supabase-store';
+import { listGalleryCategories, listGalleryItems } from '@/lib/supabase-store';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -14,13 +14,15 @@ export const metadata: Metadata = {
 export default async function CapturasPage() {
   if ((process.env.APP_SURFACE ?? 'public') !== 'public') notFound();
   let items = [] as Awaited<ReturnType<typeof listGalleryItems>>;
+  let categories = [] as Awaited<ReturnType<typeof listGalleryCategories>>;
   try {
-    items = await listGalleryItems(true);
+    [items, categories] = await Promise.all([listGalleryItems(true), listGalleryCategories()]);
   } catch (error) {
     console.warn('No fue posible cargar la galería pública.', error);
   }
   return (
     <GalleryView
+      categories={categories.map(({ key, name }) => ({ key, name }))}
       items={items.map((item) => ({
         id: item.id,
         imageUrl: item.imageUrl,
