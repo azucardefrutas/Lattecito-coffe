@@ -20,6 +20,21 @@ test('gallery metadata accepts optimized public photos', () => {
   assert.equal(parsed.published, true);
 });
 
+test('gallery update trims public titles and descriptions before persistence', () => {
+  const parsed = galleryUpdateSchema.parse({
+    id: crypto.randomUUID(),
+    title: '  Preparando un matcha  ',
+    description: '  Una bebida preparada durante el evento.  ',
+    altText: '  Vaso de matcha sobre la barra  ',
+    category: 'bebidas',
+    sortOrder: 4,
+    published: true,
+  });
+  assert.equal(parsed.title, 'Preparando un matcha');
+  assert.equal(parsed.description, 'Una bebida preparada durante el evento.');
+  assert.equal(parsed.altText, 'Vaso de matcha sobre la barra');
+});
+
 test('gallery accepts custom category keys and rejects malformed keys', () => {
   const custom = galleryMetadataSchema.parse({
     title: 'Visita escolar',

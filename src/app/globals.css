@@ -5180,6 +5180,13 @@ tr:hover td {
   border: 1px solid rgba(111, 58, 46, 0.12);
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.55);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.gallery-admin-card.has-unsaved-changes {
+  border-color: rgba(158, 103, 29, 0.42);
+  box-shadow: 0 0 0 3px rgba(210, 151, 61, 0.08);
 }
 .gallery-admin-preview {
   position: relative;
@@ -5253,6 +5260,47 @@ tr:hover td {
 .gallery-card-actions .danger-button {
   width: 100%;
   justify-content: center;
+}
+.gallery-save-button.is-saved {
+  color: #245d3d;
+  border-color: rgba(36, 93, 61, 0.2);
+  background: #edf8f1;
+  opacity: 1;
+}
+.gallery-save-status {
+  min-height: 18px;
+  margin: -3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.gallery-save-status.dirty {
+  color: #8a5b18;
+  font-weight: 700;
+}
+.gallery-save-status.saving {
+  color: #6f3a2e;
+}
+.gallery-save-status.saved {
+  color: #2f6b49;
+  font-weight: 700;
+}
+.gallery-save-status.error {
+  color: #a43128;
+  font-weight: 700;
+}
+.gallery-saving-spinner {
+  animation: gallery-spin 800ms linear infinite;
+}
+@keyframes gallery-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gallery-saving-spinner {
+    animation: none;
+  }
 }
 .icon-button {
   width: 40px;

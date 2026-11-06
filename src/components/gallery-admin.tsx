@@ -13,6 +13,7 @@ import {
   EyeOff,
   FolderPlus,
   ImagePlus,
+  LoaderCircle,
   Save,
   Tags,
   Trash2,
@@ -24,6 +25,10 @@ const PUBLIC_GALLERY_URL = 'https://lattecito-coffe.vercel.app/capturas';
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 
 type OptimizedImage = { file: File; width: number; height: number };
+type GallerySaveState = {
+  status: 'dirty' | 'saving' | 'saved' | 'error';
+  message: string;
+};
 
 function cleanTitle(filename: string) {
   const title = filename
@@ -86,6 +91,8 @@ export default function GalleryAdmin() {
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [saveStates, setSaveStates] = useState<Record<string, GallerySaveState>>({});
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -93,6 +100,7 @@ export default function GalleryAdmin() {
     const body = await response.json();
     if (!response.ok) throw new Error(body.error ?? 'No fue posible cargar las fotos.');
     setItems(body.items);
+    setSaveStates({});
     setCategories(body.categories);
     setCategory((current) =>
       body.categories.some((candidate: GalleryCategory) => candidate.key === current)
@@ -163,6 +171,11 @@ export default function GalleryAdmin() {
 
   function change(id: string, patch: Partial<GalleryItem>) {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+    setSaveStates((current) => ({
+      ...current,
+      [id]: { status: 'dirty', message: 'Tienes cambios sin guardar.' },
+    }));
+    setNotice('');
   }
 
   function changeCategory(key: string, name: string) {
@@ -248,22 +261,56 @@ export default function GalleryAdmin() {
   }
 
   async function save(item: GalleryItem) {
-    setBusy(true);
+    setSavingId(item.id);
     setError('');
+    setNotice('');
+    setSaveStates((current) => ({
+      ...current,
+      [item.id]: { status: 'saving', message: 'Guardando en la galería pública…' },
+    }));
     try {
       const response = await fetch('/api/catalog-admin/gallery', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(item),
+        body: JSON.stringify({
+          id: item.id,
+          title: item.title,
+          description: item.description,
+          altText: item.altText,
+          category: item.category,
+          sortOrder: item.sortOrder,
+          published: item.published,
+        }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'No fue posible guardar los cambios.');
-      change(item.id, body.item);
-      setNotice('Foto actualizada. La galería pública ya refleja el cambio.');
+      if (!body.persisted || body.item?.id !== item.id)
+        throw new Error('El servidor no pudo confirmar que los cambios quedaron guardados.');
+      setItems((current) =>
+        current.map((candidate) => (candidate.id === item.id ? body.item : candidate)),
+      );
+      const savedTime = new Intl.DateTimeFormat('es-MX', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(body.item.updatedAt));
+      setSaveStates((current) => ({
+        ...current,
+        [item.id]: {
+          status: 'saved',
+          message: `Guardado y publicado a las ${savedTime}.`,
+        },
+      }));
+      setNotice(`Se guardó “${body.item.title}” y ya está disponible en la galería pública.`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No fue posible guardar los cambios.');
+      const message =
+        cause instanceof Error ? cause.message : 'No fue posible guardar los cambios.';
+      setError(message);
+      setSaveStates((current) => ({
+        ...current,
+        [item.id]: { status: 'error', message },
+      }));
     } finally {
-      setBusy(false);
+      setSavingId(null);
     }
   }
 
@@ -510,105 +557,132 @@ export default function GalleryAdmin() {
         </div>
         {items.length ? (
           <div className="gallery-admin-grid">
-            {items.map((item, index) => (
-              <article className="gallery-admin-card" key={item.id}>
-                <div
-                  className="gallery-admin-preview"
-                  style={{ aspectRatio: `${item.width} / ${item.height}` }}
+            {items.map((item, index) => {
+              const saveState = saveStates[item.id];
+              const isSaving = savingId === item.id;
+              return (
+                <article
+                  className={`gallery-admin-card${saveState?.status === 'dirty' ? ' has-unsaved-changes' : ''}`}
+                  key={item.id}
                 >
-                  <img src={item.imageUrl} alt={item.altText} />
-                  <span className={item.published ? 'published' : 'hidden'}>
-                    {item.published ? <Eye size={14} /> : <EyeOff size={14} />}
-                    {item.published ? 'Pública' : 'Oculta'}
-                  </span>
-                </div>
-                <div className="gallery-admin-fields">
-                  <label>
-                    Título público
-                    <input
-                      value={item.title}
-                      maxLength={120}
-                      onChange={(event) => change(item.id, { title: event.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Descripción
-                    <textarea
-                      value={item.description}
-                      maxLength={500}
-                      rows={3}
-                      placeholder="Qué muestra esta foto y por qué es importante"
-                      onChange={(event) => change(item.id, { description: event.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Texto accesible
-                    <input
-                      value={item.altText}
-                      maxLength={180}
-                      onChange={(event) => change(item.id, { altText: event.target.value })}
-                    />
-                  </label>
-                  <div className="gallery-admin-row">
-                    <label>
-                      Categoría
-                      <select
-                        value={item.category}
-                        onChange={(event) => change(item.id, { category: event.target.value })}
-                      >
-                        {categories.map((entry) => (
-                          <option value={entry.key} key={entry.key}>
-                            {entry.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="gallery-publish-toggle">
-                      <input
-                        type="checkbox"
-                        checked={item.published}
-                        onChange={(event) => change(item.id, { published: event.target.checked })}
-                      />
-                      <span>{item.published ? 'Visible en el QR' : 'Oculta del QR'}</span>
-                    </label>
+                  <div
+                    className="gallery-admin-preview"
+                    style={{ aspectRatio: `${item.width} / ${item.height}` }}
+                  >
+                    <img src={item.imageUrl} alt={item.altText} />
+                    <span className={item.published ? 'published' : 'hidden'}>
+                      {item.published ? <Eye size={14} /> : <EyeOff size={14} />}
+                      {item.published ? 'Pública' : 'Oculta'}
+                    </span>
                   </div>
-                  <div className="gallery-card-actions">
-                    <div>
+                  <div className="gallery-admin-fields">
+                    <label>
+                      Título público
+                      <input
+                        value={item.title}
+                        maxLength={120}
+                        onChange={(event) => change(item.id, { title: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Descripción
+                      <textarea
+                        value={item.description}
+                        maxLength={500}
+                        rows={3}
+                        placeholder="Qué muestra esta foto y por qué es importante"
+                        onChange={(event) => change(item.id, { description: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Texto accesible
+                      <input
+                        value={item.altText}
+                        maxLength={180}
+                        onChange={(event) => change(item.id, { altText: event.target.value })}
+                      />
+                    </label>
+                    <div className="gallery-admin-row">
+                      <label>
+                        Categoría
+                        <select
+                          value={item.category}
+                          onChange={(event) => change(item.id, { category: event.target.value })}
+                        >
+                          {categories.map((entry) => (
+                            <option value={entry.key} key={entry.key}>
+                              {entry.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="gallery-publish-toggle">
+                        <input
+                          type="checkbox"
+                          checked={item.published}
+                          onChange={(event) => change(item.id, { published: event.target.checked })}
+                        />
+                        <span>{item.published ? 'Visible en el QR' : 'Oculta del QR'}</span>
+                      </label>
+                    </div>
+                    <div className="gallery-card-actions">
+                      <div>
+                        <button
+                          className="icon-button"
+                          disabled={busy || savingId !== null || index === 0}
+                          aria-label={`Mover ${item.title} antes`}
+                          onClick={() => void move(index, -1)}
+                        >
+                          <ArrowUp size={16} />
+                        </button>
+                        <button
+                          className="icon-button"
+                          disabled={busy || savingId !== null || index === items.length - 1}
+                          aria-label={`Mover ${item.title} después`}
+                          onClick={() => void move(index, 1)}
+                        >
+                          <ArrowDown size={16} />
+                        </button>
+                      </div>
                       <button
-                        className="icon-button"
-                        disabled={busy || index === 0}
-                        aria-label={`Mover ${item.title} antes`}
-                        onClick={() => void move(index, -1)}
+                        className={`small-button gallery-save-button${saveState?.status === 'saved' ? ' is-saved' : ''}`}
+                        disabled={busy || savingId !== null || saveState?.status === 'saved'}
+                        onClick={() => void save(item)}
                       >
-                        <ArrowUp size={16} />
+                        {isSaving ? (
+                          <LoaderCircle className="gallery-saving-spinner" size={15} />
+                        ) : saveState?.status === 'saved' ? (
+                          <CheckCircle2 size={15} />
+                        ) : (
+                          <Save size={15} />
+                        )}
+                        {isSaving
+                          ? 'Guardando…'
+                          : saveState?.status === 'saved'
+                            ? 'Guardado'
+                            : saveState?.status === 'dirty'
+                              ? 'Guardar cambios'
+                              : 'Guardar'}
                       </button>
                       <button
-                        className="icon-button"
-                        disabled={busy || index === items.length - 1}
-                        aria-label={`Mover ${item.title} después`}
-                        onClick={() => void move(index, 1)}
+                        className="danger-button"
+                        disabled={busy || savingId !== null}
+                        onClick={() => void remove(item)}
                       >
-                        <ArrowDown size={16} />
+                        <Trash2 size={15} /> Eliminar
                       </button>
                     </div>
-                    <button
-                      className="small-button"
-                      disabled={busy}
-                      onClick={() => void save(item)}
+                    <p
+                      className={`gallery-save-status ${saveState?.status ?? 'idle'}`}
+                      role={saveState?.status === 'error' ? 'alert' : 'status'}
+                      aria-live="polite"
                     >
-                      <Save size={15} /> Guardar
-                    </button>
-                    <button
-                      className="danger-button"
-                      disabled={busy}
-                      onClick={() => void remove(item)}
-                    >
-                      <Trash2 size={15} /> Eliminar
-                    </button>
+                      {saveState?.message ?? 'Los cambios se publican al presionar Guardar.'}
+                    </p>
                   </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         ) : (
           <div className="gallery-empty-admin">

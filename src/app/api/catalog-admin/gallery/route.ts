@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import {
   galleryDeleteSchema,
@@ -89,10 +90,9 @@ export async function POST(request: NextRequest) {
       height: Number(form.get('height')),
       published: form.get('published') !== 'false',
     });
-    return NextResponse.json(
-      { item: await uploadGalleryItem(image, extension, metadata, user) },
-      { status: 201 },
-    );
+    const item = await uploadGalleryItem(image, extension, metadata, user);
+    revalidatePath('/capturas');
+    return NextResponse.json({ item }, { status: 201 });
   } catch (error) {
     return errorResponse(error, 'No fue posible subir la foto.');
   }
@@ -108,10 +108,17 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json();
     if (body?.action === 'reorder') {
       const input = galleryReorderSchema.parse(body);
-      return NextResponse.json({ items: await reorderGalleryItems(input.ids) });
+      const items = await reorderGalleryItems(input.ids);
+      revalidatePath('/capturas');
+      return NextResponse.json({ items });
     }
     const input = galleryUpdateSchema.parse(body);
-    return NextResponse.json({ item: await updateGalleryItem(input) });
+    const item = await updateGalleryItem(input);
+    revalidatePath('/capturas');
+    return NextResponse.json(
+      { item, persisted: true, savedAt: item.updatedAt },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
   } catch (error) {
     return errorResponse(error, 'No fue posible actualizar la foto.');
   }
@@ -126,6 +133,7 @@ export async function DELETE(request: NextRequest) {
   try {
     const { id } = galleryDeleteSchema.parse(await request.json());
     await deleteGalleryItem(id);
+    revalidatePath('/capturas');
     return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error, 'No fue posible eliminar la foto.');

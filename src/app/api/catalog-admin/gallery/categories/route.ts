@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import {
   galleryCategoryCreateSchema,
@@ -50,10 +51,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Origen no permitido.' }, { status: 403 });
   try {
     const { name } = galleryCategoryCreateSchema.parse(await request.json());
-    return NextResponse.json(
-      { category: await createGalleryCategory(name, user) },
-      { status: 201 },
-    );
+    const category = await createGalleryCategory(name, user);
+    revalidatePath('/capturas');
+    return NextResponse.json({ category }, { status: 201 });
   } catch (error) {
     return errorResponse(error, 'No fue posible crear la categoría.');
   }
@@ -67,7 +67,9 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Origen no permitido.' }, { status: 403 });
   try {
     const { key, name } = galleryCategoryUpdateSchema.parse(await request.json());
-    return NextResponse.json({ category: await updateGalleryCategory(key, name) });
+    const category = await updateGalleryCategory(key, name);
+    revalidatePath('/capturas');
+    return NextResponse.json({ category });
   } catch (error) {
     return errorResponse(error, 'No fue posible renombrar la categoría.');
   }
@@ -82,6 +84,7 @@ export async function DELETE(request: NextRequest) {
   try {
     const { key } = galleryCategoryDeleteSchema.parse(await request.json());
     await deleteGalleryCategory(key);
+    revalidatePath('/capturas');
     return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error, 'No fue posible eliminar la categoría.');

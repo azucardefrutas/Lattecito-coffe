@@ -1570,7 +1570,18 @@ export async function updateGalleryItem(input: {
     .select()
     .single();
   if (error || !data) throw databaseError('No fue posible actualizar la foto.', error);
-  return galleryItemFromRow(data, client);
+  const saved = galleryItemFromRow(data, client);
+  const persisted =
+    saved.id === input.id &&
+    saved.title === input.title &&
+    saved.description === input.description &&
+    saved.altText === input.altText &&
+    saved.category === input.category &&
+    saved.sortOrder === input.sortOrder &&
+    saved.published === input.published;
+  if (!persisted)
+    throw new Error('La base de datos no confirmó todos los cambios de la foto. Intenta de nuevo.');
+  return saved;
 }
 
 export async function reorderGalleryItems(ids: string[]) {
